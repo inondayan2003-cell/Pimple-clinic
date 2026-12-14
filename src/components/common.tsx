@@ -1,3 +1,4 @@
+import clinicRoom from '../assets/clinic-room.webp';
 import React from 'react';
 import { useGame } from '../context';
 import { sfx } from '../game/audio';
@@ -69,46 +70,9 @@ export function Portrait({ patientId, className = '' }: { patientId: string; exp
 /** Soft clinic room drawn once, used behind every screen. */
 export function ClinicBackground() {
   return (
-    <svg className="clinic-bg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-      <defs>
-        <linearGradient id="bg-wall" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#eaf4ff" />
-          <stop offset="1" stopColor="#dfe3fb" />
-        </linearGradient>
-        <filter id="bg-blur"><feGaussianBlur stdDeviation="2.2" /></filter>
-      </defs>
-      <rect width="800" height="600" fill="url(#bg-wall)" />
-      <rect x="0" y="430" width="800" height="170" fill="#d4dcf5" />
-      <g filter="url(#bg-blur)" opacity=".85">
-        <rect x="560" y="60" width="200" height="140" rx="14" fill="#ffffff" opacity=".7" />
-        <rect x="580" y="78" width="70" height="104" rx="8" fill="#cfe8ff" />
-        <rect x="660" y="78" width="80" height="104" rx="8" fill="#cfe8ff" />
-        {[0, 1].map((r) => (
-          <g key={r}>
-            <rect x={30} y={120 + r * 110} width="220" height="10" rx="5" fill="#ffffff" />
-            {[0, 1, 2, 3, 4].map((i) => (
-              <rect key={i} x={44 + i * 40} y={120 + r * 110 - 30 - (i % 2) * 14} width="24" height={30 + (i % 2) * 14} rx="6"
-                fill={['#8fd3ff', '#ffffff', '#b6a5ff', '#7fe0c4', '#ffb3cf'][(i + r) % 5]} />
-            ))}
-          </g>
-        ))}
-        <rect x="560" y="300" width="190" height="10" rx="5" fill="#ffffff" />
-        {[0, 1, 2, 3].map((i) => <rect key={i} x={576 + i * 44} y={262 - (i % 2) * 10} width="26" height={38 + (i % 2) * 10} rx="6" fill={['#7fe0c4', '#ffffff', '#8fd3ff', '#ffb3cf'][i]} />)}
-        <g transform="translate(720 360)">
-          <rect x="-22" y="20" width="44" height="46" rx="8" fill="#ffffff" />
-          {[-60, -30, 0, 30, 60].map((a, i) => <ellipse key={i} cx="0" cy="-10" rx="12" ry="40" fill={i % 2 ? '#5cc58a' : '#41a873'} transform={`rotate(${a} 0 20)`} />)}
-        </g>
-        <g transform="translate(80 380)">
-          <rect x="-20" y="20" width="40" height="40" rx="8" fill="#ffffff" />
-          {[-45, -15, 15, 45].map((a, i) => <ellipse key={i} cx="0" cy="-6" rx="10" ry="32" fill={i % 2 ? '#5cc58a' : '#41a873'} transform={`rotate(${a} 0 20)`} />)}
-        </g>
-      </g>
-      <g className="bubbles">
-        {[[120, 520, 14], [300, 560, 10], [520, 540, 18], [680, 580, 12], [420, 590, 8], [220, 600, 16]].map(([x, y, r], i) => (
-          <circle key={i} cx={x} cy={y} r={r} className={`bubble b${i}`} fill="#ffffff" opacity=".55" />
-        ))}
-      </g>
-    </svg>
+    <div className="clinic-bg clinic-photo" aria-hidden="true">
+      <img src={clinicRoom} alt="" draggable={false} />
+    </div>
   );
 }
 

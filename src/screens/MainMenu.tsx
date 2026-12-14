@@ -1,3 +1,4 @@
+import doctor from '../assets/doctor.webp';
 import { useGame } from '../context';
 import { Btn, ClinicBackground, CoinBadge } from '../components/common';
 import { PATIENTS } from '../data/patients';
@@ -31,6 +32,7 @@ export function MainMenu() {
             <image href={PATIENTS.noam.face} width="400" height="520" />
             {LEVELS[0].pimples.map((p, i) => <PimpleView key={i} spec={p} />)}
           </svg>
+          <img src={doctor} alt="" draggable={false} className="menu-doc" />
         </div>
       </div>
       <div className="menu-buttons">

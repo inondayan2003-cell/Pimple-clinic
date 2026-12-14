@@ -1,6 +1,15 @@
 import type { CreamId } from '../data/creams';
 import { CREAMS } from '../data/creams';
 import type { ToolId } from '../data/tools';
+import imgLoop from '../assets/tool-loop.webp';
+import imgTweezers from '../assets/tool-tweezers.webp';
+import imgVacuum from '../assets/tool-vacuum.webp';
+import imgCotton from '../assets/tool-cotton.webp';
+
+/** Painted tool cut-outs (64 x 64 box, working end at the top-left). */
+const TOOL_ART: Partial<Record<ToolId, string>> = {
+  extractor: imgTweezers, tweezers: imgTweezers, blackhead: imgLoop, vacuum: imgVacuum, cotton: imgCotton,
+};
 
 /** Shared gradients used by every icon (rendered once at the app root). */
 export function GlobalDefs() {
@@ -132,6 +141,8 @@ export function CreamIcon({ id }: { id: CreamId }) {
 }
 
 export function ToolIcon({ id }: { id: ToolId }) {
+  const art = TOOL_ART[id];
+  if (art) return <image href={art} x="0" y="0" width="64" height="64" />;
   switch (id) {
     case 'extractor':
       return (

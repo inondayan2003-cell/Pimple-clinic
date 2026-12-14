@@ -1,5 +1,6 @@
+import doctor from '../assets/doctor.webp';
 import { useGame } from '../context';
-import { ClinicBackground, Portrait, TopBar } from '../components/common';
+import { ClinicBackground, TopBar } from '../components/common';
 
 export function Credits() {
   const { t, go } = useGame();
@@ -9,7 +10,7 @@ export function Credits() {
       <TopBar title={t('credits.title')} onBack={() => go({ name: 'menu' })} />
       <div className="page-body narrow">
         <div className="panel credits">
-          <Portrait patientId="drLily" expression="happy" uid="credits-lily" className="credits-face" />
+          <img src={doctor} alt="" draggable={false} className="credits-doc" />
           <div className="logo-main small" dir="ltr"><span>PIMPLE</span> <span>CLINIC</span></div>
           <p>{t('credits.body')}</p>
           <dl>
