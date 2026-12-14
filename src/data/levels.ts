@@ -16,6 +16,8 @@ export interface PimpleSpec {
   /** oil / redness patch radii */
   rx?: number;
   ry?: number;
+  /** squeeze spots: direction of the finger rails in degrees (0 = left and right) */
+  angle?: number;
 }
 export interface LevelDef {
   id: number;
@@ -56,8 +58,9 @@ export const LEVELS: LevelDef[] = [
       { type: 'blackhead', zone: 'nose', x: 190, y: 282, s: 0.9 },
       { type: 'blackhead', zone: 'nose', x: 214, y: 282, s: 1.15 },
       { type: 'blackhead', zone: 'nose', x: 202, y: 280 },
+      { type: 'squeeze', zone: 'chin', x: 202, y: 388, s: 1.15 },
     ],
-    par: 55, reward: 100,
+    par: 70, reward: 100,
   },
   {
     id: 3, world: 1, titleKey: 'level.3.title', taskKey: 'level.3.task', patient: 'ori',

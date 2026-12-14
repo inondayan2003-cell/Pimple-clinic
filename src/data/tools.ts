@@ -1,5 +1,5 @@
 import type { StringKey } from '../localization';
-export type ToolId = 'extractor' | 'blackhead' | 'tweezers' | 'brush' | 'cotton' | 'vacuum' | 'electric' | 'towel' | 'steamer' | 'disinfect';
+export type ToolId = 'extractor' | 'blackhead' | 'tweezers' | 'brush' | 'cotton' | 'vacuum' | 'electric' | 'towel' | 'steamer' | 'disinfect' | 'fingers';
 export interface ToolDef {
   id: ToolId;
   nameKey: StringKey;
@@ -18,5 +18,7 @@ export const TOOLS: Record<ToolId, ToolDef> = {
   electric: { id: 'electric', nameKey: 'tool.electric', descKey: 'tooldesc.electric', tip: [14, 14], sound: 'pop' },
   towel: { id: 'towel', nameKey: 'tool.towel', descKey: 'tooldesc.towel', tip: [32, 32], sound: 'wipe' },
   steamer: { id: 'steamer', nameKey: 'tool.steamer', descKey: 'tooldesc.steamer', tip: [14, 14], sound: 'wipe' },
+  // not in the tray: the squeeze spot is pushed out with two fingers on the rails
+  fingers: { id: 'fingers', nameKey: 'tool.fingers', descKey: 'tooldesc.fingers', tip: [32, 32], sound: 'pop' },
   disinfect: { id: 'disinfect', nameKey: 'tool.disinfect', descKey: 'tooldesc.disinfect', tip: [14, 14], sound: 'dab' },
 };

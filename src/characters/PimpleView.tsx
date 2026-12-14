@@ -22,10 +22,11 @@ export function PimpleView({ spec, progress = 0, popping, hit = 9, glow, hpLeft 
     sx = 1 + 0.22 * k; sy = 1 - 0.26 * k;
   }
   const pop = popping === undefined ? -1 : popping / 0.45;
+  const ringR = spec.type === 'blackhead' ? 9 : spec.type === 'squeeze' ? 17 * s : 14;
   const ready = glow && pop < 0 ? (
     <g className="ready-ring">
-      <circle r={spec.type === 'blackhead' ? 9 : 14} fill="none" stroke="#5cf08f" strokeWidth="2" opacity=".9" />
-      <circle r={spec.type === 'blackhead' ? 9 : 14} fill="none" stroke="#ffffff" strokeWidth="1" opacity=".8" />
+      <circle r={ringR} fill="none" stroke="#5cf08f" strokeWidth="2" opacity=".9" />
+      <circle r={ringR} fill="none" stroke="#ffffff" strokeWidth="1" opacity=".8" />
     </g>
   ) : null;
   const at = `translate(${spec.x} ${spec.y})`;
@@ -67,6 +68,28 @@ export function PimpleView({ spec, progress = 0, popping, hit = 9, glow, hpLeft 
             <circle r={r * 1.35} fill="url(#g-black)" />
             <circle cx={-r * 0.3} cy={-r * 0.35} r={r * 0.28} fill="#fff" opacity=".35" />
           </g>
+          {ready}
+        </g>
+      );
+    }
+    case 'squeeze': {
+      // a big stubborn plug in a raised pore: every two-finger push squeezes it a little further out
+      const out = pop >= 0 ? 1 : progress;
+      const lift = pop >= 0 ? ease(pop) : 0;
+      const r = 6.4 * s;
+      const pushes = Math.round(progress * 3);
+      return (
+        <g transform={at}>
+          <circle r={r * 2.9} fill="url(#g-red-halo)" opacity={(0.35 + out * 0.4) * (1 - lift)} />
+          <ellipse rx={r * 2.1} ry={r * 1.9} fill="#c5876a" opacity={0.22 * (1 - lift)} />
+          <ellipse cy={r * 0.5} rx={r * 1.5} ry={r * 0.7} fill="#8a5038" opacity={0.18 * (1 - lift)} />
+          <g transform={`translate(0 ${-out * r * 0.5 - lift * 16}) scale(${sx * (1 - out * 0.12)} ${sy * (1 + out * 0.45 + lift * 0.4)})`} opacity={1 - lift}>
+            <ellipse rx={r * 1.3} ry={r * 1.25} fill="url(#g-black)" />
+            <ellipse cx={-r * 0.38} cy={-r * 0.42} rx={r * 0.32} ry={r * 0.24} fill="#fff" opacity=".4" />
+          </g>
+          {pop < 0 && [0, 1, 2].map((i) => (
+            <circle key={i} cx={(i - 1) * 7} cy={r * 2.1 + 6} r="2.6" fill={i < pushes ? '#5cf08f' : '#ffffff'} fillOpacity={i < pushes ? 1 : 0.55} stroke="#ffffff" strokeWidth="1.2" />
+          ))}
           {ready}
         </g>
       );

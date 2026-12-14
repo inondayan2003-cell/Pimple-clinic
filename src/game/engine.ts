@@ -77,7 +77,7 @@ export class Treatment {
     this.level = level;
     this.pimples = level.pimples.map((spec) => {
       const def = PIMPLE_TYPES[spec.type];
-      const hp = def.action === 'tap' ? spec.hp ?? 1 : 1;
+      const hp = def.action === 'tap' ? spec.hp ?? 1 : def.action === 'squeeze' ? spec.hp ?? 3 : 1;
       return { uid: uidSeq++, spec, def, hp, maxHp: hp, state: 'active', progress: 0, hitT: 9, popT: 0 };
     });
     for (const p of this.pimples) {
@@ -225,6 +225,14 @@ export class Treatment {
     if (this.phase === 'wipe') { this.hint('tip.wipe'); return; }
     const p = this.pimpleAt(x, y, tool);
     if (!p) return;
+    if (p.def.action === 'squeeze') {
+      // no tool works here: it is pushed out with two fingers on the rails
+      const r = this.readyFor(p);
+      if (r === 'ready') this.hint('tip.squeeze');
+      else if (r === 'waiting') this.hint('tip.stillWaiting');
+      else { this.hint('tip.needCream', { cream: CREAMS[p.def.cream].nameKey, zone: (`zone.${p.spec.zone}`) as StringKey }, true); this.mistake(); }
+      return;
+    }
     if (p.def.tool !== tool) {
       this.hint('tip.wrongTool', { pimple: p.def.nameKey, tool: TOOLS[p.def.tool].nameKey }, true);
       this.mistake();
@@ -249,6 +257,24 @@ export class Treatment {
       this.holdTarget = p;
       this.emit({ type: 'sound', name: 'suck' });
     } // rub types are scrubbed in pointerMove
+  }
+
+  /** squeeze spots whose cream has worked: the screen shows finger rails around them */
+  squeezable(): Pimple[] {
+    if (this.phase !== 'treat') return [];
+    return this.pimples.filter((p) => p.state === 'active' && p.def.action === 'squeeze' && this.readyFor(p) === 'ready');
+  }
+
+  /** one two-finger push on a squeeze spot; the last push lifts it out */
+  squeeze(p: Pimple) {
+    if (this.phase !== 'treat' || p.state !== 'active' || p.def.action !== 'squeeze' || this.readyFor(p) !== 'ready') return;
+    p.hp--; p.hitT = 0; p.progress = 1 - p.hp / p.maxHp; this.dirty = true;
+    if (p.hp > 0) {
+      this.emit({ type: 'sound', name: 'squish' });
+      this.fx({ kind: 'puff', x: p.spec.x, y: p.spec.y, life: 0.4, color: '#fff' });
+      this.react('worried', 0.6);
+      if (navigator.vibrate) try { navigator.vibrate(10); } catch { /* */ }
+    } else this.pop(p);
   }
 
   private rub(x: number, y: number, moved: number) {
@@ -293,12 +319,12 @@ export class Treatment {
     p.state = 'popping'; p.popT = 0;
     this.score += p.def.points;
     this.actions++;
-    const sound = ({ extractor: 'pop', blackhead: 'pluck', vacuum: 'slurp', brush: 'sparkle', cotton: 'dab' } as Record<string, SoundName>)[p.def.tool] ?? 'pop';
+    const sound = ({ extractor: 'pop', blackhead: 'pluck', vacuum: 'slurp', brush: 'sparkle', cotton: 'dab', fingers: 'pluck' } as Record<string, SoundName>)[p.def.tool] ?? 'pop';
     this.emit({ type: 'sound', name: sound });
-    const color = { red: '#ff6b6b', blackhead: '#5b4636', whitehead: '#fff3c4', oil: '#fff8c9', redness: '#ffb3b3', small: '#ff8a8a', clogged: '#a08a78', bump: '#f6c6a8', deep: '#e0485e' }[p.spec.type];
+    const color = { red: '#ff6b6b', blackhead: '#5b4636', whitehead: '#fff3c4', oil: '#fff8c9', redness: '#ffb3b3', small: '#ff8a8a', clogged: '#a08a78', bump: '#f6c6a8', deep: '#e0485e', squeeze: '#4a3a2e' }[p.spec.type];
     this.fx({ kind: 'burst', x: p.spec.x, y: p.spec.y, life: 0.7, color, n: p.def.action === 'rub' ? 14 : 9 });
     this.fx({ kind: 'float', x: p.spec.x, y: p.spec.y - 18, life: 1.1, text: `+${p.def.points}` });
-    if (p.spec.type === 'red' || p.spec.type === 'whitehead' || p.spec.type === 'deep') this.marks.push({ x: p.spec.x, y: p.spec.y, r: 7 * (p.spec.s ?? 1) });
+    if (p.spec.type === 'red' || p.spec.type === 'whitehead' || p.spec.type === 'deep' || p.spec.type === 'squeeze') this.marks.push({ x: p.spec.x, y: p.spec.y, r: 7 * (p.spec.s ?? 1) });
     this.react('joy', 1);
     if (Math.random() < 0.45) this.say((['say.good.1', 'say.good.2', 'say.good.3', 'say.good.4'] as StringKey[])[Math.floor(Math.random() * 4)], true);
     if (navigator.vibrate) try { navigator.vibrate(18); } catch { /* */ }
@@ -361,7 +387,8 @@ export class Treatment {
           this.emit({ type: 'sound', name: 'ready' });
           const e = z.def.ellipses[0];
           this.fx({ kind: 'ring', x: e.cx, y: e.cy, life: 0.9, color: '#5be38a' });
-          this.hint('tip.ready');
+          const waiting = this.pimples.filter((p) => p.state === 'active' && p.spec.zone === z.id && p.def.cream === c.cream);
+          this.hint(waiting.length && waiting.every((p) => p.def.action === 'squeeze') ? 'tip.squeeze' : 'tip.ready');
         }
       }
     }

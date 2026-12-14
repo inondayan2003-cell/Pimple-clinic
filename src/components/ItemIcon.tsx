@@ -225,6 +225,20 @@ export function ToolIcon({ id }: { id: ToolId }) {
           <path d="M10,8 q4,4 0,8 M16,6 q4,4 0,8" stroke="#bfe3ff" strokeWidth="2.5" fill="none" />
         </g>
       );
+    case 'fingers':
+      // two fingertips pushing towards a black dot
+      return (
+        <g>
+          <circle cx="32" cy="32" r="6" fill="url(#g-black)" />
+          {[1, -1].map((k) => (
+            <g key={k} transform={k < 0 ? 'translate(64 0) scale(-1 1)' : undefined}>
+              <path d="M0,25 h8 a9,9 0 0 1 0,18 h-8 z" fill="#f6c6a8" stroke="#c98d6c" strokeWidth="1.5" />
+              <path d="M7,28 a6,6 0 0 1 0,12 h-3 v-12 z" fill="#ffffff" opacity=".85" />
+              <path d="M19.5,29.5 l4,4.5 l-4,4.5" fill="none" stroke="#3a8ee6" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+            </g>
+          ))}
+        </g>
+      );
     case 'disinfect':
       return (
         <g>

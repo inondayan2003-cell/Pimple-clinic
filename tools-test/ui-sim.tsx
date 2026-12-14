@@ -42,10 +42,10 @@ function toScreen(x: number, y: number) {
   const [cx, cy, s, nx, ny] = m.slice(1).map(Number);
   return { x: (x + nx) * s + cx, y: (y + ny) * s + cy };
 }
-function ptr(el: Element, type: string, x = 0, y = 0, buttons = 1) {
-  if (el.tagName.toLowerCase() === 'svg') ({ x, y } = toScreen(x, y));
+function ptr(el: Element, type: string, x = 0, y = 0, buttons = 1, id = 1, screen = false) {
+  if (el.tagName.toLowerCase() === 'svg' && !screen) ({ x, y } = toScreen(x, y));
   const ev = new W.MouseEvent(type, { bubbles: true, clientX: x, clientY: y, buttons });
-  Object.defineProperty(ev, 'pointerId', { value: 1 }); Object.defineProperty(ev, 'pointerType', { value: 'touch' });
+  Object.defineProperty(ev, 'pointerId', { value: id }); Object.defineProperty(ev, 'pointerType', { value: 'touch' });
   el.dispatchEvent(ev);
 }
 let checks = 0; const ok = (c: boolean, m: string) => { checks++; if (!c) { console.log('FAIL:', m); process.exitCode = 1; } };
@@ -104,6 +104,27 @@ async function playLevel(id: number) {
   ok($$('.timer-badge').length === 0, `L${id} timers finished`);
   for (const p of lv.pimples) {
     const d = PIMPLE_TYPES[p.type];
+    if (d.action === 'squeeze') {
+      // rails show; one finger alone explains, two fingers pushed together three times lift it out
+      await sleep(20);
+      ok($$('.rails').length > 0, `L${id} finger rails show for the squeeze spot`);
+      ok($$('.rail-chev').length === 6, `L${id} moving arrows on both rails`);
+      const c = toScreen(p.x, p.y);
+      const at = (dx: number, id2: number, type: string) => ptr(svg, type, c.x + dx, c.y, type === 'pointerup' ? 0 : 1, id2, true);
+      at(86, 7, 'pointerdown'); at(86, 7, 'pointerup'); await sleep(20);
+      ok($('.doc-tip')!.textContent!.includes(he('tip.squeezeTwo')), `L${id} one finger: asks for two`);
+      at(86, 7, 'pointerdown'); at(-86, 8, 'pointerdown');
+      for (let push = 0; push < 3; push++) {
+        for (const dx of [70, 50, 34]) { at(dx, 7, 'pointermove'); at(-dx, 8, 'pointermove'); }
+        await sleep(10);
+        if (push < 2) ok($$('.rails').length > 0, `L${id} spot still there after push ${push + 1}`);
+        for (const dx of [50, 86]) { at(dx, 7, 'pointermove'); at(-dx, 8, 'pointermove'); }
+      }
+      at(86, 7, 'pointerup'); at(-86, 8, 'pointerup');
+      await sleep(40);
+      ok($$('.rails').length === 0, `L${id} rails gone after three pushes`);
+      continue;
+    }
     await select(he(TOOLS[d.tool].nameKey));
     const hp = p.hp ?? 1;
     if (d.action === 'tap') for (let i = 0; i < hp; i++) { ptr(svg, 'pointerdown', p.x, p.y); ptr(svg, 'pointerup', p.x, p.y, 0); await sleep(10); }

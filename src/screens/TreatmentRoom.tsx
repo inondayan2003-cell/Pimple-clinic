@@ -17,6 +17,15 @@ import type { StringKey } from '../localization';
 
 const sameItem = (a: Item | null, b: Item | null) => !!a && !!b && a.kind === b.kind && a.id === b.id;
 
+/** a two-finger squeeze in progress: finger positions in screen pixels */
+interface Squeeze { uid: number; pts: Map<number, { x: number; y: number }>; d0: number; armed: boolean; mouse: boolean; push: number; did: boolean }
+// rail geometry in rail units (1 = one view unit when the face is big enough)
+const RAIL_IN = 24, RAIL_END = 104, RAIL_PAD = 86;
+/** finger pads sit at least this many screen pixels from the spot */
+const RAIL_MIN_PX = 58;
+/** a push counts when the gap between the fingers shrinks to this share; it re-arms once they open again */
+const PUSH_AT = 0.62, REARM_AT = 0.86;
+
 export function TreatmentRoom({ levelId }: { levelId: number }) {
   const { t, go, save, update, lang } = useGame();
   const level = LEVELS.find((l) => l.id === levelId) ?? LEVELS[0];
@@ -127,10 +136,82 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
     return !!r && cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom;
   };
 
+  // --- squeeze spots: two fingers on the rails beside the spot, pushed together ---
+  // The push is measured in screen pixels (the gap between the fingers), so a camera zoom
+  // that runs while the fingers rest never counts as a push. With a mouse, one rail is
+  // dragged inwards and mirrored.
+  const sq = useRef<Squeeze | null>(null);
+  /** view units per rail unit: rails keep a size two real fingers fit on, even when the face is small */
+  const railScale = () => {
+    const w = svgRef.current?.getBoundingClientRect().width || 400;
+    return Math.max(1, (RAIL_MIN_PX * 400) / w / RAIL_PAD);
+  };
+  const railHit = (cx: number, cy: number) => {
+    const v = toView(cx, cy); if (!v) return null;
+    const g = railScale();
+    for (const p of engine.squeezable()) {
+      const c = cam.toView(p.spec.x, p.spec.y);
+      const a = ((p.spec.angle ?? 0) * Math.PI) / 180;
+      const dx = v.x - c.x, dy = v.y - c.y;
+      const lx = (dx * Math.cos(a) + dy * Math.sin(a)) / g, ly = (-dx * Math.sin(a) + dy * Math.cos(a)) / g;
+      if (Math.abs(ly) <= 30 && Math.abs(lx) >= 14 && Math.abs(lx) <= RAIL_END + 18) return p;
+    }
+    return null;
+  };
+  const clientOf = (fx: number, fy: number) => {
+    const m = svgRef.current?.getScreenCTM(); if (!m) return null;
+    const v = cam.toView(fx, fy);
+    const q = new DOMPoint(v.x, v.y).matrixTransform(m);
+    return { x: q.x, y: q.y };
+  };
+  const squeezeGap = (s: Squeeze) => {
+    const pts = [...s.pts.values()];
+    if (s.mouse) {
+      const p = engine.pimples.find((q) => q.uid === s.uid); const c = p && clientOf(p.spec.x, p.spec.y);
+      return c && pts[0] ? 2 * Math.hypot(pts[0].x - c.x, pts[0].y - c.y) : 0;
+    }
+    return pts.length >= 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0;
+  };
+  const squeezeMove = (s: Squeeze) => {
+    const p = engine.pimples.find((q) => q.uid === s.uid);
+    if (!p || p.state !== 'active') { s.push = 0; return; }
+    const d = squeezeGap(s);
+    if (!s.d0 || !d) { s.push = 0; return; }
+    const ratio = d / s.d0;
+    s.push = Math.min(1, Math.max(0, (1 - ratio) / (1 - PUSH_AT)));
+    if (s.armed && ratio <= PUSH_AT) { s.armed = false; s.did = true; engine.squeeze(p); }
+    else if (!s.armed && ratio >= REARM_AT) s.armed = true;
+  };
+  /** true when the pointer was taken by a squeeze */
+  const squeezeDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    const s = sq.current;
+    if (s) {
+      if (s.mouse || s.pts.size >= 2) return true; // a third finger is ignored
+      // the second finger joins wherever it lands
+      s.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the pointer already left */ }
+      const d = squeezeGap(s);
+      if (d >= 30) { s.d0 = d; s.armed = true; }
+      force();
+      return true;
+    }
+    if (engine.phase !== 'treat' || engine.cursor.pressed) return false;
+    const p = railHit(e.clientX, e.clientY);
+    if (!p) return false;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the pointer already left */ }
+    const mouse = e.pointerType === 'mouse';
+    const ns: Squeeze = { uid: p.uid, pts: new Map([[e.pointerId, { x: e.clientX, y: e.clientY }]]), d0: 0, armed: false, mouse, push: 0, did: false };
+    if (mouse) { ns.d0 = squeezeGap(ns); ns.armed = ns.d0 > 0; }
+    sq.current = ns;
+    force();
+    return true;
+  };
+
   // --- pointer input on the face ---
   const onFaceDown = (e: React.PointerEvent<SVGSVGElement>) => {
     touchRef.current = e.pointerType !== 'mouse';
     if (engine.phase === 'intro' || paused) return;
+    if (squeezeDown(e)) return;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     if (!focusAt(e.clientX, e.clientY)) return;
     const p = toFace(e.clientX, e.clientY); if (!p) return;
@@ -138,11 +219,29 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
     engine.pointerDown(p.x, p.y);
   };
   const onFaceMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const s = sq.current;
+    if (s) {
+      const pt = s.pts.get(e.pointerId);
+      if (pt) { pt.x = e.clientX; pt.y = e.clientY; squeezeMove(s); force(); }
+      return;
+    }
     const p = toFace(e.clientX, e.clientY); if (!p) return;
     if (e.buttons === 0 && e.pointerType !== 'mouse') return;
     engine.pointerMove(p.x, p.y);
   };
-  const onFaceUp = () => { engine.pointerUp(); if (!engine.cursor.visible) return; };
+  const onFaceUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    const s = sq.current;
+    if (s) {
+      if (!s.pts.delete(e.pointerId)) return;
+      if (s.pts.size === 0) {
+        if (!s.did && !s.mouse) setTip({ hint: { key: 'tip.squeezeTwo', bad: true }, until: performance.now() + 2800 });
+        sq.current = null;
+      } else { s.d0 = 0; s.armed = false; s.push = 0; } // one finger left: the next one starts a new push
+      force();
+      return;
+    }
+    engine.pointerUp();
+  };
   const onFaceLeave = (e: React.PointerEvent) => { if (e.pointerType === 'mouse') engine.pointerLeave(); };
 
   // --- tray: tap to select, or drag an item straight onto the face ---
@@ -193,8 +292,10 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
   else if (engine.phase === 'done') autoTip = 'tip.done';
   else if (anyReady) {
     const readyTypes = engine.pimples.filter((p) => p.state === 'active' && engine.readyFor(p) === 'ready').map((p) => p.def);
+    const toolFits = item?.kind === 'tool' && readyTypes.some((d) => d.tool === item.id);
     if (item?.kind === 'tool' && item.id === 'vacuum' && readyTypes.some((d) => d.action === 'hold')) autoTip = 'tip.hold';
     else if (item?.kind === 'tool' && item.id === 'brush' && readyTypes.some((d) => d.action === 'rub')) autoTip = 'tip.rub';
+    else if (readyTypes.some((d) => d.action === 'squeeze') && !toolFits) autoTip = 'tip.squeeze';
     else autoTip = 'tip.ready';
   } else if (item?.kind === 'cream' && anyApplying) autoTip = 'tip.rubCream';
   else if (anyWaiting) autoTip = 'tip.waiting';
@@ -274,7 +375,9 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
     </g>
   );
 
-  const showCursor = !!item && engine.cursor.visible && (engine.phase === 'treat' || engine.phase === 'wipe') && !(ghost && !ghost.overFace);
+  const showCursor = !!item && engine.cursor.visible && (engine.phase === 'treat' || engine.phase === 'wipe') && !(ghost && !ghost.overFace)
+    // on a touch screen the item left where the finger lifted would cover the finger rails
+    && !(touchRef.current && !engine.cursor.pressed && engine.squeezable().length > 0);
   const cv = cam.toView(engine.cursor.x, engine.cursor.y);
   const holding = engine.pimples.some((p) => p.state === 'active' && p.progress > 0 && p.def.action === 'hold') && engine.cursor.pressed;
   // magnifier above the finger, so a finger never hides the spot it is working on
@@ -299,6 +402,45 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
       </g>
     );
   }
+  // finger rails beside each ready squeeze spot, with arrows running towards it
+  const rg = railScale();
+  const rails = engine.squeezable().map((p) => {
+    const c = cam.toView(p.spec.x, p.spec.y);
+    const s = sq.current?.uid === p.uid ? sq.current : null;
+    const two = !!s && (s.mouse || s.pts.size >= 2);
+    const push = two ? s!.push : 0;
+    const len = RAIL_END - RAIL_IN;
+    return (
+      <g key={'rail' + p.uid} pointerEvents="none" className={`rails ${s ? 'on' : ''}`} transform={`translate(${c.x} ${c.y}) rotate(${p.spec.angle ?? 0}) scale(${rg})`}>
+        {[1, -1].map((side) => (
+          <g key={side} transform={side < 0 ? 'scale(-1 1)' : undefined}>
+            <rect x={RAIL_IN - 15} y={-17} width={len + 30} height={34} rx={17} fill="#1d3f8a" opacity=".22" transform="translate(0 2)" />
+            <rect x={RAIL_IN - 15} y={-15} width={len + 30} height={30} rx={15} fill="#e3f1ff" fillOpacity={s ? 0.9 : 0.72} stroke="#ffffff" strokeWidth="2.5" strokeDasharray="7 6" />
+            {/* how far this push has gone */}
+            {push > 0 && <rect x={RAIL_PAD - push * (RAIL_PAD - RAIL_IN - 6)} y={-9} width={push * (RAIL_PAD - RAIL_IN - 6)} height={18} rx={9} fill="#5cf08f" opacity=".75" />}
+            {!two && [0, 1, 2].map((i) => (
+              <g key={i} transform={`translate(${RAIL_PAD - 14} 0)`}>
+                <path className="rail-chev" style={{ animationDelay: `${-i * 0.42}s` }} d="M7,-8 L-2,0 L7,8" fill="none" stroke="#2a74d4" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
+              </g>
+            ))}
+            <g transform={`translate(${RAIL_PAD - push * (RAIL_PAD - RAIL_IN - 6)} 0)`}>
+              <g className={two ? '' : 'rail-pad'}>
+                <circle r="16" fill="#ffffff" stroke={two ? '#5cf08f' : '#3a8ee6'} strokeWidth="3.5" />
+                {/* fingerprint: put a finger here */}
+                <g fill="none" stroke={two ? '#2fbf6a' : '#2a74d4'} strokeWidth="1.7" strokeLinecap="round">
+                  <path d="M-2.5,1 a2.5,3 0 0 1 5,0 v2" />
+                  <path d="M-5.5,3 v-2 a5.5,6 0 0 1 11,0 v3" />
+                  <path d="M-8.5,4 v-3 a8.5,9 0 0 1 17,0 v1.5" />
+                  <path d="M0,0.5 v5.5" />
+                </g>
+              </g>
+            </g>
+          </g>
+        ))}
+      </g>
+    );
+  });
+
   const top = showCursor && item ? (
     <g pointerEvents="none"><Cursor item={item} x={cv.x} y={cv.y} pressed={engine.cursor.pressed} busy={holding} /></g>
   ) : null;
@@ -379,6 +521,7 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
               <image href={patient.face} x="0" y="0" width="400" height="520" preserveAspectRatio="xMidYMid slice" />
               {overlay}
             </g>
+            {rails}
             {top}
             {loupe}
           </svg>
