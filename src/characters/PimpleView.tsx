@@ -2,96 +2,118 @@ import type { PimpleSpec } from '../data/levels';
 
 interface Props {
   spec: PimpleSpec;
-  /** 0..1 squash/shrink while holding or rubbing */
+  /** 0..1 while holding (vacuum) or scrubbing (brush) */
   progress?: number;
-  popping?: number; // seconds since pop started, undefined if not popping
-  hit?: number; // seconds since last tap (wobble)
+  popping?: number; // seconds since it was cleared, undefined while active
+  hit?: number; // seconds since the last tap (squash and wobble)
   glow?: boolean; // ready for the selected tool
   hpLeft?: number;
 }
 
-/** One pimple, drawn in face coordinates. Cartoon look, never graphic. */
+const ease = (t: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
+
+/** One pimple as a live overlay on the painted face, drawn in face units. Soft and cartoon, never graphic. */
 export function PimpleView({ spec, progress = 0, popping, hit = 9, glow, hpLeft }: Props) {
   const s = spec.s ?? 1;
-  const wobble = hit < 0.3 ? 1 + Math.sin(hit * 40) * 0.12 * (1 - hit / 0.3) : 1;
-  let scale = s * wobble;
-  let opacity = 1;
-  if (popping !== undefined) {
-    const t = popping / 0.45;
-    scale *= t < 0.35 ? 1 + t * 1.2 : Math.max(0, 1.42 - (t - 0.35) * 2.2);
-    opacity = Math.max(0, 1 - t * 1.1);
+  // squash on a tap: flatten then spring back
+  let sx = 1, sy = 1;
+  if (hit < 0.45) {
+    const k = Math.exp(-hit * 9) * Math.cos(hit * 34);
+    sx = 1 + 0.22 * k; sy = 1 - 0.26 * k;
   }
-  const tr = `translate(${spec.x} ${spec.y}) scale(${scale})`;
-  const glowRing = glow && popping === undefined ? (
-    <circle r={spec.type === 'blackhead' ? 11 : 15} fill="none" stroke="#4be37f" strokeWidth="2.4" strokeDasharray="4 3" className="spin-slow" />
+  const pop = popping === undefined ? -1 : popping / 0.45;
+  const ready = glow && pop < 0 ? (
+    <g className="ready-ring">
+      <circle r={spec.type === 'blackhead' ? 9 : 14} fill="none" stroke="#5cf08f" strokeWidth="2" opacity=".9" />
+      <circle r={spec.type === 'blackhead' ? 9 : 14} fill="none" stroke="#ffffff" strokeWidth="1" opacity=".8" />
+    </g>
   ) : null;
+  const at = `translate(${spec.x} ${spec.y})`;
 
   switch (spec.type) {
     case 'red':
     case 'small':
     case 'deep': {
-      const big = spec.type === 'deep' ? 1.3 : spec.type === 'small' ? 0.65 : 1;
-      const squish = 1 - progress * 0.4;
+      const big = (spec.type === 'deep' ? 1.3 : spec.type === 'small' ? 0.65 : 1) * s;
+      let scale = big, o = 1, halo = 1;
+      if (pop >= 0) { // a quick swell, then it deflates away
+        scale = big * (pop < 0.25 ? 1 + ease(pop / 0.25) * 0.25 : 1.25 * (1 - ease((pop - 0.25) / 0.75)));
+        o = 1 - ease(pop); halo = 1 - pop * 0.6;
+      }
       return (
-        <g transform={tr} opacity={opacity}>
-          <circle r={14 * big} fill="url(#g-red-halo)" />
-          <g transform={`scale(${big} ${big * squish})`}>
-            <ellipse cx="0" cy="2" rx="9" ry="7.5" fill="#d84a4f" opacity=".35" />
-            <circle r="8" fill="url(#g-red)" />
-            {spec.type !== 'small' && <circle cx="0" cy="-1.5" r="3.2" fill="#ffe7a8" opacity=".9" />}
-            <circle cx="-2.8" cy="-3.6" r="2" fill="#fff" opacity=".9" />
+        <g transform={at}>
+          <circle r={15 * big} fill="url(#g-red-halo)" opacity={halo} />
+          <g transform={`scale(${scale * sx} ${scale * sy})`} opacity={o}>
+            <ellipse cy="2.6" rx="9.2" ry="6" fill="#a02a30" opacity=".22" />
+            <circle r="8.4" fill="url(#g-red)" />
+            {spec.type !== 'small' && <circle cy="-1" r="3.6" fill="url(#g-pus)" opacity=".95" />}
+            <ellipse cx="-3" cy="-4.2" rx="2.6" ry="1.5" transform="rotate(-28 -3 -4.2)" fill="#fff" opacity=".85" />
+            <circle cx="3.4" cy="2.6" r=".9" fill="#fff" opacity=".45" />
           </g>
-          {hpLeft !== undefined && hpLeft > 1 && <circle r="11.5" fill="none" stroke="#fff" strokeWidth="1.6" strokeDasharray="2 3" opacity=".9" />}
-          {glowRing}
+          {hpLeft !== undefined && hpLeft > 1 && pop < 0 && <circle r={11.5 * big} fill="none" stroke="#fff" strokeWidth="1.4" strokeDasharray="2 3" opacity=".85" />}
+          {ready}
         </g>
       );
     }
     case 'blackhead':
-    case 'clogged':
+    case 'clogged': {
+      // the plug lifts out of the pore when it is pulled
+      const lift = pop >= 0 ? ease(pop) : 0;
+      const r = (spec.type === 'clogged' ? 4.6 : 4) * s;
       return (
-        <g transform={tr} opacity={opacity}>
-          <circle r="5.5" fill="#000" opacity=".08" />
-          <circle r={spec.type === 'clogged' ? 4.5 : 3.6} fill={spec.type === 'clogged' ? '#9b8676' : '#3a2a22'} />
-          <circle cx="-1.1" cy="-1.2" r="1" fill="#fff" opacity=".45" />
-          {glowRing}
+        <g transform={at}>
+          <circle r={r * 1.9} fill="#c5876a" opacity={0.16 * (1 - lift * 0.7)} />
+          <g transform={`translate(0 ${-lift * 14}) scale(${sx * (1 + lift * 0.2)} ${sy * (1 + lift * 0.5)})`} opacity={1 - lift}>
+            <circle r={r * 1.35} fill="url(#g-black)" />
+            <circle cx={-r * 0.3} cy={-r * 0.35} r={r * 0.28} fill="#fff" opacity=".35" />
+          </g>
+          {ready}
         </g>
       );
+    }
     case 'whitehead':
     case 'bump': {
-      const sh = 1 - progress * 0.75;
+      // the vacuum pulls it up and in
+      const p = pop >= 0 ? 1 : progress;
+      const k = pop >= 0 ? 1 - ease(pop) : 1;
+      const stretchX = (1 - p * 0.45) * k, stretchY = (1 + p * 0.35) * k;
       return (
-        <g transform={tr} opacity={opacity}>
-          <circle r="11" fill="url(#g-red-halo)" opacity=".7" />
-          <g transform={`scale(${sh})`}>
-            <circle r="6.8" fill={spec.type === 'bump' ? '#f3c6a5' : 'url(#g-white-head)'} stroke="#e7b9a0" strokeWidth=".8" />
-            <circle cx="-2.3" cy="-2.4" r="1.8" fill="#fff" />
+        <g transform={at}>
+          <circle r={12 * s} fill="url(#g-red-halo)" opacity={0.75 * (pop >= 0 ? 1 - pop : 1)} />
+          <g transform={`scale(${s * sx * stretchX} ${s * sy * stretchY}) translate(0 ${-p * 2})`} opacity={pop >= 0 ? 1 - ease(pop) : 1}>
+            <ellipse cy="2" rx="7.2" ry="4.6" fill="#b06a50" opacity=".2" />
+            <circle r="7" fill={spec.type === 'bump' ? '#f0c3a2' : 'url(#g-white-head)'} />
+            <ellipse cx="-2.4" cy="-3" rx="2.2" ry="1.4" transform="rotate(-28 -2.4 -3)" fill="#fff" opacity=".95" />
           </g>
-          {progress > 0 && popping === undefined && (
-            <circle r="13" fill="none" stroke="#3aa0ff" strokeWidth="3" strokeDasharray={`${progress * 81.7} 81.7`} transform="rotate(-90)" strokeLinecap="round" />
+          {progress > 0 && pop < 0 && (
+            <circle r={13.5 * s} fill="none" stroke="#3aa0ff" strokeWidth="2.6" strokeDasharray={`${progress * 84.8 * s} ${84.8 * s}`} transform="rotate(-90)" strokeLinecap="round" opacity=".95" />
           )}
-          {glowRing}
+          {ready}
         </g>
       );
     }
     case 'oil': {
       const rx = spec.rx ?? 30, ry = spec.ry ?? 16;
-      const o = (1 - progress) * opacity;
+      const o = (1 - progress) * (pop >= 0 ? 1 - ease(pop) : 1);
       return (
-        <g transform={`translate(${spec.x} ${spec.y})`} opacity={o}>
+        <g transform={at} opacity={o}>
           <ellipse rx={rx} ry={ry} fill="url(#g-oil)" />
-          <ellipse cx={-rx * 0.3} cy={-ry * 0.25} rx={rx * 0.32} ry={Math.max(3, ry * 0.22)} fill="#fff" opacity=".75" />
-          <path d={`M${rx * 0.35},${-ry * 0.5} l2,-5 l2,5 l5,2 l-5,2 l-2,5 l-2,-5 l-5,-2z`} fill="#fff" className="twinkle" />
-          {glow && popping === undefined && <ellipse rx={rx + 5} ry={ry + 5} fill="none" stroke="#4be37f" strokeWidth="2.4" strokeDasharray="5 4" />}
+          <ellipse cx={-rx * 0.28} cy={-ry * 0.22} rx={rx * 0.3} ry={Math.max(2.2, ry * 0.16)} fill="#fff" opacity=".7" transform={`rotate(-8 ${-rx * 0.28} ${-ry * 0.22})`} />
+          <ellipse cx={rx * 0.3} cy={ry * 0.25} rx={rx * 0.14} ry={Math.max(1.4, ry * 0.08)} fill="#fff" opacity=".55" />
+          <path d={`M${rx * 0.4},${-ry * 0.55} l1.6,-4.4 l1.6,4.4 l4.4,1.6 l-4.4,1.6 l-1.6,4.4 l-1.6,-4.4 l-4.4,-1.6z`} fill="#fff" className="twinkle" />
+          {glow && pop < 0 && <ellipse className="ready-ring" rx={rx + 5} ry={ry + 5} fill="none" stroke="#5cf08f" strokeWidth="2" />}
         </g>
       );
     }
     case 'redness': {
       const rx = spec.rx ?? 28, ry = spec.ry ?? 20;
+      const o = (1 - progress) * (pop >= 0 ? 1 - ease(pop) : 1);
       return (
-        <g transform={`translate(${spec.x} ${spec.y})`} opacity={(1 - progress) * opacity}>
+        <g transform={at} opacity={o}>
           <ellipse rx={rx} ry={ry} fill="url(#g-redness)" />
-          <ellipse cx={rx * 0.25} cy={-ry * 0.1} rx={rx * 0.5} ry={ry * 0.45} fill="url(#g-redness)" />
-          {glow && popping === undefined && <ellipse rx={rx + 4} ry={ry + 4} fill="none" stroke="#4be37f" strokeWidth="2.4" strokeDasharray="5 4" />}
+          <ellipse cx={rx * 0.22} cy={-ry * 0.12} rx={rx * 0.55} ry={ry * 0.5} fill="url(#g-redness)" />
+          <ellipse cx={-rx * 0.3} cy={ry * 0.2} rx={rx * 0.35} ry={ry * 0.35} fill="url(#g-redness)" />
+          {glow && pop < 0 && <ellipse className="ready-ring" rx={rx + 4} ry={ry + 4} fill="none" stroke="#5cf08f" strokeWidth="2" />}
         </g>
       );
     }

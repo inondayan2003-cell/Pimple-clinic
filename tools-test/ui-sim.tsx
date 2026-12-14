@@ -18,6 +18,7 @@ const { createRoot } = await import('react-dom/client');
 const { App } = await import('../src/App');
 const { LEVELS } = await import('../src/data/levels');
 const { ZONES, zoneSamples } = await import('../src/data/zones');
+const { PATIENTS } = await import('../src/data/patients');
 const { PIMPLE_TYPES } = await import('../src/data/pimpleTypes');
 const { CREAMS } = await import('../src/data/creams');
 const { TOOLS } = await import('../src/data/tools');
@@ -33,7 +34,16 @@ function btn(label: string) {
   return b;
 }
 const click = async (el: HTMLElement) => { el.dispatchEvent(new W.MouseEvent('click', { bubbles: true })); await sleep(30); };
+/** face units -> screen point, through the camera transform the room renders */
+function toScreen(x: number, y: number) {
+  const g = document.querySelector('[id^="scene-"]');
+  const m = g?.getAttribute('transform')?.match(/translate\(([-\d.e]+) ([-\d.e]+)\) scale\(([-\d.e]+)\) translate\(([-\d.e]+) ([-\d.e]+)\)/);
+  if (!m) return { x, y };
+  const [cx, cy, s, nx, ny] = m.slice(1).map(Number);
+  return { x: (x + nx) * s + cx, y: (y + ny) * s + cy };
+}
 function ptr(el: Element, type: string, x = 0, y = 0, buttons = 1) {
+  if (el.tagName.toLowerCase() === 'svg') ({ x, y } = toScreen(x, y));
   const ev = new W.MouseEvent(type, { bubbles: true, clientX: x, clientY: y, buttons });
   Object.defineProperty(ev, 'pointerId', { value: 1 }); Object.defineProperty(ev, 'pointerType', { value: 'touch' });
   el.dispatchEvent(ev);
@@ -72,14 +82,18 @@ async function playLevel(id: number) {
   // wrong first: tool before cream -> doctor explains
   const p0 = lv.pimples[0]; const d0 = PIMPLE_TYPES[p0.type];
   await select(he(TOOLS[d0.tool].nameKey));
-  ptr(svg, 'pointerdown', p0.x, p0.y); ptr(svg, 'pointerup', p0.x, p0.y, 0); await sleep(30);
+  ptr(svg, 'pointerdown', p0.x, p0.y); await sleep(40);
+  ok(!!$('.loupe'), `L${id} magnifier shows while the finger is down`);
+  ptr(svg, 'pointerup', p0.x, p0.y, 0); await sleep(500);
+  ok(!!$('.zoom-out'), `L${id} touching a zone zooms in`);
+  ok(!$('.loupe'), `L${id} magnifier hides on release`);
   ok($('.doc-tip')!.textContent!.includes(he(CREAMS[d0.cream].nameKey)), `L${id} hint names the needed cream`);
   // creams
   const needed = new Map<string, Set<string>>();
   for (const p of lv.pimples) { const d = PIMPLE_TYPES[p.type]; if (!needed.has(p.zone)) needed.set(p.zone, new Set()); needed.get(p.zone)!.add(d.cream); }
   for (const [zone, creams] of needed) for (const c of creams) {
     await select(he(CREAMS[c as keyof typeof CREAMS].nameKey));
-    const pts = zoneSamples(ZONES[zone as keyof typeof ZONES]);
+    const pts = zoneSamples((PATIENTS[lv.patient].zones as any)[zone] ?? ZONES[zone as keyof typeof ZONES]);
     ptr(svg, 'pointerdown', pts[0].x, pts[0].y);
     for (const p of pts) ptr(svg, 'pointermove', p.x, p.y);
     ptr(svg, 'pointerup', 0, 0, 0);
@@ -102,7 +116,7 @@ async function playLevel(id: number) {
   ok($('.tray-item.pulse') !== null, `L${id} towel pulses in wipe phase`);
   await select(he('tool.towel'));
   for (let pass = 0; pass < 4; pass++) for (const zone of needed.keys()) {
-    const pts = zoneSamples(ZONES[zone as keyof typeof ZONES]);
+    const pts = zoneSamples((PATIENTS[lv.patient].zones as any)[zone] ?? ZONES[zone as keyof typeof ZONES]);
     ptr(svg, 'pointerdown', pts[0].x, pts[0].y); for (const p of pts) ptr(svg, 'pointermove', p.x, p.y); ptr(svg, 'pointerup', 0, 0, 0);
   }
   await sleep(2800);

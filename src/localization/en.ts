@@ -48,6 +48,7 @@ export const en: Record<StringKey, string> = {
   'hud.progress': 'Treatment progress',
   'hud.creams': 'Creams',
   'hud.tools': 'Tools',
+  'hud.zoomOut': 'Whole face',
   'hud.step1': 'Apply cream',
   'hud.step2': 'Wait',
   'hud.step3': 'Treat',

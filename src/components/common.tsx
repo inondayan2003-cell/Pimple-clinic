@@ -1,7 +1,6 @@
 import React from 'react';
 import { useGame } from '../context';
 import { sfx } from '../game/audio';
-import { Face } from '../characters/Face';
 import { PATIENTS } from '../data/patients';
 
 export function Btn({ children, onClick, variant = 'blue', className = '', disabled, small, ...rest }: {
@@ -61,8 +60,10 @@ export function TopBar({ title, onBack }: { title: string; onBack: () => void })
   );
 }
 
-export function Portrait({ patientId, expression = 'neutral', className = '', uid }: { patientId: string; expression?: 'neutral' | 'happy' | 'worried' | 'joy'; className?: string; uid: string }) {
-  return <Face patient={PATIENTS[patientId]} expression={expression} uid={uid} viewBox="40 50 320 400" className={className} />;
+/** A patient's painted portrait (expression props kept for callers; the art is one picture). */
+export function Portrait({ patientId, className = '' }: { patientId: string; expression?: 'neutral' | 'happy' | 'worried' | 'joy'; className?: string; uid?: string }) {
+  const p = PATIENTS[patientId];
+  return <img src={p.portrait} alt="" draggable={false} className={`portrait ${className}`} />;
 }
 
 /** Soft clinic room drawn once, used behind every screen. */

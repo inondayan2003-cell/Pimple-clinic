@@ -8,8 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "build:single": "tsc --noEmit && vite build --mode single",
     "preview": "vite preview",
-    "test:engine": "tsx --tsconfig tools-test/tsconfig.json tools-test/engine-sim.ts",
-    "test:ui": "tsx --tsconfig tools-test/tsconfig.json tools-test/ui-sim.tsx"
+    "test:engine": "tsx --tsconfig tools-test/tsconfig.json --import ./tools-test/register.mjs tools-test/engine-sim.ts",
+    "test:ui": "tsx --tsconfig tools-test/tsconfig.json --import ./tools-test/register.mjs tools-test/ui-sim.tsx"
   },
   "dependencies": {
     "react": "^18.3.1",

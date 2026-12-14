@@ -1,6 +1,5 @@
 import { useGame } from '../context';
 import { Btn, ClinicBackground, CoinBadge } from '../components/common';
-import { Face } from '../characters/Face';
 import { PATIENTS } from '../data/patients';
 import { LEVELS } from '../data/levels';
 import { PimpleView } from '../characters/PimpleView';
@@ -28,22 +27,10 @@ export function MainMenu() {
           <div className="logo-slogan">{t('app.slogan')}</div>
         </div>
         <div className="menu-patient">
-          <Face
-            patient={PATIENTS.noam}
-            expression="happy"
-            uid="menu-noam"
-            bob
-            viewBox="20 40 360 470"
-            overlay={
-              <g>
-                {[{ x: 168, y: 142, s: 1 }, { x: 240, y: 156, s: 0.8 }, { x: 118, y: 300, s: 1 }, { x: 282, y: 286, s: 0.8 }].map((q, i) => (
-                  <PimpleView key={i} spec={{ type: 'red', zone: 'forehead', ...q }} />
-                ))}
-                <PimpleView spec={{ type: 'blackhead', zone: 'nose', x: 206, y: 262 }} />
-                <PimpleView spec={{ type: 'whitehead', zone: 'chin', x: 214, y: 388, s: 0.9 }} />
-              </g>
-            }
-          />
+          <svg viewBox="20 20 360 470" className="head-bob" aria-hidden="true">
+            <image href={PATIENTS.noam.face} width="400" height="520" />
+            {LEVELS[0].pimples.map((p, i) => <PimpleView key={i} spec={p} />)}
+          </svg>
         </div>
       </div>
       <div className="menu-buttons">

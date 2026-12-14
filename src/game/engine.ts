@@ -5,6 +5,7 @@ import { TOOLS, type ToolId } from '../data/tools';
 import { PIMPLE_TYPES, type PimpleTypeDef } from '../data/pimpleTypes';
 import { ZONES, inZone, inEllipse, zoneSamples, type ZoneId, type ZoneDef } from '../data/zones';
 import type { LevelDef, PimpleSpec } from '../data/levels';
+import { PATIENTS } from '../data/patients';
 import type { StringKey } from '../localization';
 
 export type Item = { kind: 'cream'; id: CreamId } | { kind: 'tool'; id: ToolId };
@@ -34,7 +35,9 @@ export type GameEvent =
   | { type: 'mistake' }
   | { type: 'say'; key: StringKey; happy: boolean }
   | { type: 'sound'; name: SoundName }
-  | { type: 'phase'; phase: Phase };
+  | { type: 'phase'; phase: Phase }
+  /** a zone finished something: its cream is spread, or its last pimple is gone */
+  | { type: 'zone'; zone: ZoneId; what: 'cream' | 'clear' };
 
 export interface Result {
   levelId: number; stars: number; score: number; time: number; mistakes: number; actions: number; coins: number;
@@ -79,7 +82,7 @@ export class Treatment {
     });
     for (const p of this.pimples) {
       if (!this.zones.has(p.spec.zone)) {
-        const def = ZONES[p.spec.zone];
+        const def = PATIENTS[level.patient]?.zones[p.spec.zone] ?? ZONES[p.spec.zone];
         this.zones.set(p.spec.zone, { id: def.id, def, samples: zoneSamples(def), creams: new Map(), blobs: [], residue: 1 });
       }
     }
@@ -205,6 +208,7 @@ export class Treatment {
     if (c.covered.size / z.samples.length >= 0.78) {
       c.status = 'waiting';
       c.timer = CREAMS[cream].duration;
+      this.emit({ type: 'zone', zone: z.id, what: 'cream' });
       this.emit({ type: 'sound', name: 'sparkle' });
       const e = z.def.ellipses[0];
       this.fx({ kind: 'sparkle', x: e.cx, y: e.cy, life: 0.9, color: CREAMS[cream].shine });
@@ -299,6 +303,7 @@ export class Treatment {
     if (Math.random() < 0.45) this.say((['say.good.1', 'say.good.2', 'say.good.3', 'say.good.4'] as StringKey[])[Math.floor(Math.random() * 4)], true);
     if (navigator.vibrate) try { navigator.vibrate(18); } catch { /* */ }
     this.holdTarget = null;
+    if (!this.pimples.some((q) => q.state === 'active' && q.spec.zone === p.spec.zone)) this.emit({ type: 'zone', zone: p.spec.zone, what: 'clear' });
     if (this.pimples.every((q) => q.state !== 'active')) {
       this.phase = 'wipe';
       for (const z of this.zones.values()) z.residue = z.blobs.length ? 1 : 0;

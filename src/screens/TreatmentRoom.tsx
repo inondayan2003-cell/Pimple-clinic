@@ -3,7 +3,6 @@ import type React from 'react';
 import { useGame } from '../context';
 import { Btn, ClinicBackground, CoinBadge, Modal, Portrait } from '../components/common';
 import { CreamIcon, ToolIcon } from '../components/ItemIcon';
-import { Face } from '../characters/Face';
 import { PimpleView } from '../characters/PimpleView';
 import { PATIENTS } from '../data/patients';
 import { LEVELS } from '../data/levels';
@@ -12,6 +11,8 @@ import { TOOLS } from '../data/tools';
 import { PIMPLE_TYPES, type PimpleType } from '../data/pimpleTypes';
 import { Treatment, type Item, type Hint, type Effect } from '../game/engine';
 import { sfx } from '../game/audio';
+import { Camera } from '../game/camera';
+import type { ZoneId } from '../data/zones';
 import type { StringKey } from '../localization';
 
 const sameItem = (a: Item | null, b: Item | null) => !!a && !!b && a.kind === b.kind && a.id === b.id;
@@ -29,7 +30,12 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
   const [paused, setPaused] = useState(false);
   const [ghost, setGhost] = useState<{ x: number; y: number; item: Item; overFace: boolean } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const cam = useMemo(() => new Camera(), [engine]);
+  const focus = useRef<ZoneId | null>(null);
+  const zoomOutTimer = useRef(0);
+  const zoomOut = () => { window.clearTimeout(zoomOutTimer.current); focus.current = null; cam.reset(); force(); };
   const pausedRef = useRef(false);
+  const touchRef = useRef(false);
   pausedRef.current = paused;
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -40,10 +46,17 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
       if (ev.type === 'sound') (sfx as unknown as Record<string, () => void>)[ev.name]?.();
       else if (ev.type === 'hint') setTip({ hint: ev.hint, until: performance.now() + 2800 });
       else if (ev.type === 'mistake') setShake((s) => s + 1);
+      else if (ev.type === 'zone') {
+        if (focus.current === ev.zone) {
+          window.clearTimeout(zoomOutTimer.current);
+          zoomOutTimer.current = window.setTimeout(() => { if (focus.current === ev.zone && !engine.cursor.pressed) { focus.current = null; cam.reset(); } }, ev.what === 'clear' ? 650 : 900);
+        }
+      } else if (ev.type === 'phase' && ev.phase === 'wipe') { focus.current = null; cam.reset(); }
       else if (ev.type === 'say') {
         setSpeech({ text: ev.key, happy: ev.happy, id: Math.random() });
         sfx.voice(patient.voice, ev.happy);
       } else if (ev.type === 'phase' && ev.phase === 'done') {
+        focus.current = null; cam.reset();
         sfx.win();
         window.setTimeout(() => {
           const r = engine.result();
@@ -63,8 +76,8 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
         }, 2300);
       }
     });
-    return off;
-  }, [engine, go, level.id, patient.voice, update]);
+    return () => { off(); window.clearTimeout(zoomOutTimer.current); };
+  }, [engine, cam, go, level.id, patient.voice, update]);
 
   useEffect(() => { if (!speech) return; const id = window.setTimeout(() => setSpeech(null), 2600); return () => clearTimeout(id); }, [speech]);
   useEffect(() => { engine.setItem(item); }, [engine, item]);
@@ -75,19 +88,39 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
     let raf = 0; let last = performance.now();
     const loop = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000); last = now;
-      if (!pausedRef.current && engine.update(dt)) force();
+      if (!pausedRef.current) { const a = engine.update(dt); const b = cam.step(dt); if (a || b) force(); }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [engine]);
+  }, [engine, cam]);
   useEffect(() => { if (!tip) return; const id = window.setTimeout(() => setTip(null), tip.until - performance.now()); return () => clearTimeout(id); }, [tip]);
 
-  const toFace = (cx: number, cy: number) => {
+  const toView = (cx: number, cy: number) => {
     const svg = svgRef.current; if (!svg) return null;
     const m = svg.getScreenCTM(); if (!m) return null;
     const p = new DOMPoint(cx, cy).matrixTransform(m.inverse());
     return { x: p.x, y: p.y };
+  };
+  const toFace = (cx: number, cy: number) => { const v = toView(cx, cy); return v ? cam.toFace(v.x, v.y) : null; };
+  /** zoom on the zone that was touched (keeps the touched point under the finger); false = the touch only zoomed out */
+  const focusAt = (cx: number, cy: number) => {
+    if (engine.phase !== 'treat') return true;
+    const v = toView(cx, cy); if (!v) return true;
+    const f = cam.toFace(v.x, v.y);
+    const z = engine.zoneOf(f.x, f.y, 14);
+    if (!z) {
+      if (cam.zoomed) { zoomOut(); return false; }
+      return true;
+    }
+    window.clearTimeout(zoomOutTimer.current);
+    if (focus.current !== z.id || !cam.zoomed) {
+      const e = z.def.ellipses[0];
+      const S = Math.min(2.4, Math.max(1.55, Math.min(400 / (2 * e.rx + 120), 520 / (2 * e.ry + 150))));
+      focus.current = z.id;
+      cam.zoomAt(f.x, f.y, v.x, v.y, S);
+    }
+    return true;
   };
   const overFace = (cx: number, cy: number) => {
     const r = svgRef.current?.getBoundingClientRect();
@@ -96,8 +129,10 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
 
   // --- pointer input on the face ---
   const onFaceDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    touchRef.current = e.pointerType !== 'mouse';
     if (engine.phase === 'intro' || paused) return;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    if (!focusAt(e.clientX, e.clientY)) return;
     const p = toFace(e.clientX, e.clientY); if (!p) return;
     if (!item) { setTip({ hint: { key: 'tip.selectCream' }, until: performance.now() + 2200 }); return; }
     engine.pointerDown(p.x, p.y);
@@ -112,27 +147,35 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
 
   // --- tray: tap to select, or drag an item straight onto the face ---
   const drag = useRef<{ item: Item; x: number; y: number; id: number; on: boolean; inFace: boolean } | null>(null);
+  const trayRef = useRef<HTMLElement>(null);
   const onItemDown = (it: Item, e: React.PointerEvent<HTMLButtonElement>) => {
-    if (!sameItem(item, it)) { setItem(it); sfx.select(); }
     drag.current = { item: it, x: e.clientX, y: e.clientY, id: e.pointerId, on: false, inFace: false };
   };
+  const pick = (it: Item) => { if (!sameItem(item, it)) { setItem(it); sfx.select(); } };
   const onItemMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     const d = drag.current; if (!d || d.id !== e.pointerId) return;
+    touchRef.current = e.pointerType !== 'mouse';
     if (!d.on) {
-      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 9) return;
+      const dx = Math.abs(e.clientX - d.x), dy = Math.abs(e.clientY - d.y);
+      if (Math.hypot(dx, dy) < 10) return;
+      // a swipe along the tray scrolls it; only a swipe towards the face picks the item up
+      const row = trayRef.current ? getComputedStyle(trayRef.current).flexDirection === 'row' : false;
+      if (row ? dx > dy : dy > dx) { drag.current = null; return; }
       d.on = true;
+      pick(d.item);
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* */ }
     }
     const inside = overFace(e.clientX, e.clientY) && engine.phase !== 'intro';
     const p = toFace(e.clientX, e.clientY);
     if (inside && p) {
-      if (!d.inFace) { engine.setItem(d.item); engine.pointerDown(p.x, p.y); d.inFace = true; }
+      if (!d.inFace) { engine.setItem(d.item); focusAt(e.clientX, e.clientY); const q = toFace(e.clientX, e.clientY) ?? p; engine.pointerDown(q.x, q.y); d.inFace = true; }
       else engine.pointerMove(p.x, p.y);
     } else if (d.inFace) { engine.pointerUp(); engine.pointerLeave(); d.inFace = false; }
     setGhost({ x: e.clientX, y: e.clientY, item: d.item, overFace: inside });
   };
-  const endDrag = () => {
+  const endDrag = (e?: React.PointerEvent) => {
     const d = drag.current; drag.current = null; setGhost(null);
+    if (d && !d.on && e?.type === 'pointerup') pick(d.item); // a plain tap selects
     if (d?.inFace) { engine.pointerUp(); engine.pointerLeave(); }
   };
 
@@ -160,29 +203,41 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
   const counts = level.pimples.reduce<Record<string, number>>((m, p) => { m[p.type] = (m[p.type] ?? 0) + 1; return m; }, {});
   const needsCream = (z: (typeof zones)[number]) => item?.kind === 'cream' && engine.needsCream(z, item.id) && (!z.creams.get(item.id) || z.creams.get(item.id)!.status === 'applying');
 
+  const creamOpacity = (z: (typeof zones)[number], cream: string) => {
+    const c = z.creams.get(cream as never);
+    if (!c) return 0.8;
+    if (c.status === 'applying') return 0.8;
+    if (c.status === 'waiting') return 0.5 + 0.3 * Math.max(0, c.timer / CREAMS[c.cream].duration);
+    return 0.3;
+  };
   const overlay = (
     <g>
       <defs>
         {zones.map((z) => (
           <clipPath key={z.id} id={`zc-${level.id}-${z.id}`}>
-            {z.def.ellipses.map((e, i) => <ellipse key={i} cx={e.cx} cy={e.cy} rx={e.rx + 8} ry={e.ry + 8} />)}
+            {z.def.ellipses.map((e, i) => <ellipse key={i} cx={e.cx} cy={e.cy} rx={e.rx + 10} ry={e.ry + 10} />)}
           </clipPath>
         ))}
       </defs>
-      {engine.marks.map((m, i) => <circle key={'m' + i} cx={m.x} cy={m.y} r={m.r} fill="#ff9a9a" opacity={0.35} />)}
+      {engine.marks.map((m, i) => <circle key={'m' + i} cx={m.x} cy={m.y} r={m.r * 1.6} fill="url(#g-mark)" />)}
       {zones.map((z) => z.blobs.length > 0 && (
         <g key={'c' + z.id} clipPath={`url(#zc-${level.id}-${z.id})`} opacity={z.residue}>
-          {z.blobs.map((b, i) => {
-            const st = z.creams.get(b.cream)?.status;
-            const o = st === 'applying' ? 0.82 : st === 'waiting' ? 0.7 : 0.42;
-            return <circle key={i} className="blob" cx={b.x} cy={b.y} r={b.r} fill={CREAMS[b.cream].color} opacity={o} />;
+          {[...new Set(z.blobs.map((b) => b.cream))].map((cream) => {
+            const bl = z.blobs.filter((b) => b.cream === cream);
+            const st = z.creams.get(cream)?.status;
+            return (
+              <g key={cream} className={st === 'waiting' ? 'cream-wait' : st === 'ready' ? 'cream-ready' : ''} opacity={creamOpacity(z, cream)}>
+                <g filter="url(#f-goo)">
+                  {bl.map((b, i) => <circle key={i} className="blob" cx={b.x} cy={b.y} r={b.r} fill={CREAMS[cream].color} />)}
+                </g>
+                <g filter="url(#f-goo)" opacity=".55">
+                  {bl.map((b, i) => <circle key={i} cx={b.x - b.r * 0.28} cy={b.y - b.r * 0.32} r={b.r * 0.42} fill="#ffffff" />)}
+                </g>
+              </g>
+            );
           })}
-          {z.blobs.filter((_, i) => i % 4 === 0).map((b, i) => <circle key={'s' + i} cx={b.x - 4} cy={b.y - 5} r={b.r * 0.3} fill={CREAMS[b.cream].shine} opacity={0.6} />)}
         </g>
       ))}
-      {zones.filter(needsCream).map((z) => z.def.ellipses.map((e, i) => (
-        <ellipse key={z.id + i} className="zone-hint" cx={e.cx} cy={e.cy} rx={e.rx} ry={e.ry} fill="#ffffff" fillOpacity="0.12" stroke="#ffffff" strokeWidth="3" strokeDasharray="7 6" />
-      )))}
       {engine.pimples.map((p) => p.state !== 'gone' && (
         <PimpleView
           key={p.uid}
@@ -194,29 +249,59 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
           glow={item?.kind === 'tool' && item.id === p.def.tool && engine.readyFor(p) === 'ready'}
         />
       ))}
-      {zones.map((z) => [...z.creams.values()].filter((c) => c.status === 'waiting').map((c) => {
+      {zones.filter(needsCream).map((z) => z.def.ellipses.map((e, i) => (
+        <g key={z.id + i} className="zone-hint">
+          <ellipse cx={e.cx} cy={e.cy} rx={e.rx} ry={e.ry} fill="#ffffff" fillOpacity="0.14" />
+          <ellipse cx={e.cx} cy={e.cy} rx={e.rx} ry={e.ry} fill="none" stroke="#ffffff" strokeWidth="2.5" strokeDasharray="8 7" strokeLinecap="round" />
+        </g>
+      )))}
+      {zones.map((z) => [...z.creams.values()].filter((c) => c.status === 'waiting').map((c, k) => {
         const e = z.def.ellipses[0];
         const frac = Math.max(0, c.timer / CREAMS[c.cream].duration);
-        const y = z.id === 'nose' ? e.cy - 10 : e.cy;
+        const sc = 1 / Math.max(1, cam.s * 0.75);
         return (
-          <g key={z.id + c.cream} transform={`translate(${e.cx} ${y})`} className="timer-badge">
-            <circle r="19" fill="#ffffff" opacity="0.92" />
-            <circle r="15" fill="none" stroke="#e3e9f7" strokeWidth="5" />
-            <circle r="15" fill="none" stroke={CREAMS[c.cream].color} strokeWidth="5" strokeDasharray={`${frac * 94.2} 94.2`} transform="rotate(-90)" strokeLinecap="round" />
-            <text y="5" textAnchor="middle" fontSize="14" fontWeight="800" fill="#3b4a7a">{Math.ceil(c.timer)}</text>
+          <g key={z.id + c.cream} transform={`translate(${e.cx + k * 30} ${e.cy - e.ry * 0.2}) scale(${sc})`}>
+            <g className="timer-badge">
+              <circle r="19" fill="#ffffff" opacity="0.94" />
+              <circle r="15" fill="none" stroke="#e3e9f7" strokeWidth="5" />
+              <circle r="15" fill="none" stroke={CREAMS[c.cream].color} strokeWidth="5" strokeDasharray={`${frac * 94.2} 94.2`} transform="rotate(-90)" strokeLinecap="round" />
+              <text y="5" textAnchor="middle" fontSize="14" fontWeight="800" fill="#3b4a7a">{Math.ceil(c.timer)}</text>
+            </g>
           </g>
         );
       }))}
+      <g pointerEvents="none">{engine.effects.map((e) => <EffectView key={e.id} e={e} />)}</g>
     </g>
   );
 
   const showCursor = !!item && engine.cursor.visible && (engine.phase === 'treat' || engine.phase === 'wipe') && !(ghost && !ghost.overFace);
-  const top = (
-    <g pointerEvents="none">
-      {engine.effects.map((e) => <EffectView key={e.id} e={e} />)}
-      {showCursor && item && <Cursor item={item} x={engine.cursor.x} y={engine.cursor.y} pressed={engine.cursor.pressed} />}
-    </g>
-  );
+  const cv = cam.toView(engine.cursor.x, engine.cursor.y);
+  const holding = engine.pimples.some((p) => p.state === 'active' && p.progress > 0 && p.def.action === 'hold') && engine.cursor.pressed;
+  // magnifier above the finger, so a finger never hides the spot it is working on
+  const showLoupe = showCursor && touchRef.current && engine.cursor.pressed && (engine.phase === 'treat' || engine.phase === 'wipe');
+  let loupe: React.ReactNode = null;
+  if (showLoupe) {
+    const R = 54, M = 2;
+    const lx = Math.min(400 - R - 6, Math.max(R + 6, cv.x));
+    const ly = cv.y - 118 > R + 6 ? cv.y - 118 : Math.min(520 - R - 6, cv.y + 118);
+    loupe = (
+      <g pointerEvents="none" className="loupe">
+        <defs><clipPath id={`loupe-${level.id}`}><circle cx={lx} cy={ly} r={R} /></clipPath></defs>
+        <circle cx={lx} cy={ly + 3} r={R + 4} fill="#1d2a5a" opacity=".22" />
+        <circle cx={lx} cy={ly} r={R} fill="#f3d2bd" />
+        <g clipPath={`url(#loupe-${level.id})`}>
+          <g transform={`translate(${lx} ${ly}) scale(${M}) translate(${-cv.x} ${-cv.y})`}><use href={`#scene-${level.id}`} /></g>
+          <circle cx={lx} cy={ly} r="7" fill="none" stroke="#ffffff" strokeWidth="2" opacity=".9" />
+          <path d={`M${lx - 13},${ly} h6 M${lx + 7},${ly} h6 M${lx},${ly - 13} v6 M${lx},${ly + 7} v6`} stroke="#ffffff" strokeWidth="2" strokeLinecap="round" opacity=".9" />
+        </g>
+        <circle cx={lx} cy={ly} r={R} fill="none" stroke="#ffffff" strokeWidth="4" />
+        <circle cx={lx} cy={ly} r={R + 2} fill="none" stroke="#5b8de8" strokeWidth="1.5" opacity=".7" />
+      </g>
+    );
+  }
+  const top = showCursor && item ? (
+    <g pointerEvents="none"><Cursor item={item} x={cv.x} y={cv.y} pressed={engine.cursor.pressed} busy={holding} /></g>
+  ) : null;
 
   const creams = level.creams.map((id) => ({ kind: 'cream' as const, id }));
   const tools = level.tools.map((id) => ({ kind: 'tool' as const, id }));
@@ -233,8 +318,8 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
         onPointerDown={(e) => onItemDown(it, e)}
         onPointerMove={onItemMove}
         onPointerUp={endDrag}
-        onPointerCancel={endDrag}
-        onClick={(e) => e.preventDefault()}
+        onPointerCancel={() => endDrag()}
+        onClick={(e) => { e.preventDefault(); if (e.detail === 0) pick(it); }}
       >
         <svg viewBox="0 0 64 64" className="tray-icon" aria-hidden="true">{it.kind === 'cream' ? <CreamIcon id={it.id} /> : <ToolIcon id={it.id} />}</svg>
         <span className="tray-name">{name}</span>
@@ -277,18 +362,33 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
       </aside>
 
       <main className={`room-stage ${shake % 2 ? 'shake-a' : shake ? 'shake-b' : ''}`}>
-        <Face
-          patient={patient}
-          expression={engine.expression}
-          uid={`room-${level.id}`}
-          chair
-          bob={engine.phase === 'intro' || engine.phase === 'done'}
-          overlay={overlay}
-          top={top}
-          className={`face-svg ${item ? 'has-item' : ''}`}
-          svgRef={svgRef}
-          svgProps={{ onPointerDown: onFaceDown, onPointerMove: onFaceMove, onPointerUp: onFaceUp, onPointerCancel: onFaceUp, onPointerLeave: onFaceLeave }}
-        />
+        <div className={`face-frame ${engine.phase === 'done' ? 'glow' : ''}`}>
+          <svg
+            ref={svgRef}
+            viewBox="0 0 400 520"
+            className={`face-svg ${item ? 'has-item' : ''}`}
+            onPointerDown={onFaceDown}
+            onPointerMove={onFaceMove}
+            onPointerUp={onFaceUp}
+            onPointerCancel={onFaceUp}
+            onPointerLeave={onFaceLeave}
+            role="img"
+            aria-label={t(patient.nameKey)}
+          >
+            <g id={`scene-${level.id}`} transform={cam.transform()}>
+              <image href={patient.face} x="0" y="0" width="400" height="520" preserveAspectRatio="xMidYMid slice" />
+              {overlay}
+            </g>
+            {top}
+            {loupe}
+          </svg>
+          {cam.zoomed && engine.phase === 'treat' && (
+            <button className="zoom-out" onClick={zoomOut} aria-label={t('hud.zoomOut')}>
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" strokeWidth="2.6" /><path d="M7,10 h6 M15,15 l5,5" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" /></svg>
+              <span>{t('hud.zoomOut')}</span>
+            </button>
+          )}
+        </div>
         {speech && (
           <div className={`speech ${speech.happy ? 'happy' : ''}`} key={speech.id}>
             <b>{t(patient.nameKey)}:</b> {t(speech.text)}
@@ -297,7 +397,7 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
         {engine.phase === 'done' && <div className="confetti" aria-hidden="true">{Array.from({ length: 24 }, (_, i) => <i key={i} style={{ ['--i' as string]: i } as React.CSSProperties} />)}</div>}
       </main>
 
-      <aside className="room-tray">
+      <aside className="room-tray" ref={trayRef}>
         <div className="tray-group">
           <div className="tray-label">{t('hud.creams')}</div>
           <div className="tray-items">{creams.map(trayBtn)}</div>
@@ -372,57 +472,92 @@ export function TreatmentRoom({ levelId }: { levelId: number }) {
   );
 }
 
-function Cursor({ item, x, y, pressed }: { item: Item; x: number; y: number; pressed: boolean }) {
-  const k = 1.15;
+function Cursor({ item, x, y, pressed, busy }: { item: Item; x: number; y: number; pressed: boolean; busy: boolean }) {
+  const k = 1.1;
   if (item.kind === 'cream') {
+    const c = CREAMS[item.id];
     return (
       <g>
-        <circle cx={x} cy={y} r="22" fill={CREAMS[item.id].color} opacity={pressed ? 0.35 : 0.2} stroke="#fff" strokeWidth="2" />
-        <g transform={`translate(${x + 6} ${y - 64}) scale(${k})`} opacity="0.95"><CreamIcon id={item.id} /></g>
+        <circle cx={x} cy={y} r={pressed ? 20 : 16} fill={c.color} opacity={pressed ? 0.45 : 0.25} stroke="#fff" strokeWidth="2" />
+        <g transform={`translate(${x + 4} ${y - 66 + (pressed ? 6 : 0)}) rotate(${pressed ? 14 : 4} 32 32) scale(${k})`}><CreamIcon id={item.id} /></g>
       </g>
     );
   }
   const [tx, ty] = TOOLS[item.id].tip;
-  const s = pressed ? k * 0.94 : k;
+  // pressed: the tool pushes in a little; holding the vacuum it hums
+  const jitter = busy ? Math.sin(performance.now() / 18) * 0.8 : 0;
+  const s = pressed ? k * 0.93 : k;
   return (
-    <g transform={`translate(${x - tx * s} ${y - ty * s}) scale(${s})`} opacity="0.97">
-      <ToolIcon id={item.id} />
+    <g>
+      {pressed && <circle cx={x} cy={y} r="10" fill="none" stroke="#ffffff" strokeWidth="2" opacity=".75" />}
+      <g transform={`translate(${x - tx * s + jitter} ${y - ty * s + (pressed ? 2 : 0)}) scale(${s})`} opacity="0.97">
+        <ToolIcon id={item.id} />
+      </g>
     </g>
   );
 }
 
+const easeOut = (t: number) => 1 - Math.pow(1 - Math.min(1, t), 3);
+
 function EffectView({ e }: { e: Effect }) {
-  const f = e.t / e.life;
+  const f = Math.min(1, e.t / e.life);
   switch (e.kind) {
     case 'burst': {
+      // soft droplets that fly out and fall, plus a ring of light
       const n = e.n ?? 9;
       return (
         <g>
+          <circle cx={e.x} cy={e.y} r={4 + easeOut(f) * 20} fill="url(#g-soft-white)" opacity={0.9 * (1 - f)} />
           {Array.from({ length: n }, (_, i) => {
-            const a = (i / n) * Math.PI * 2 + i;
-            const d = 8 + f * 34;
-            return <circle key={i} cx={e.x + Math.cos(a) * d} cy={e.y + Math.sin(a) * d - f * 6} r={Math.max(0, 4.5 * (1 - f))} fill={i % 3 === 0 ? '#ffffff' : e.color} opacity={1 - f} />;
+            const a = (i / n) * Math.PI * 2 + (i % 3) * 0.4;
+            const sp = 30 + (i % 4) * 9;
+            const dx = Math.cos(a) * sp * easeOut(f);
+            const dy = Math.sin(a) * sp * easeOut(f) - 18 * f + 46 * f * f;
+            const r = Math.max(0, (2.2 + (i % 3)) * (1 - f * 0.85));
+            return (
+              <g key={i} opacity={1 - f * f}>
+                <circle cx={e.x + dx} cy={e.y + dy} r={r} fill={i % 4 === 0 ? '#ffffff' : e.color} />
+                <circle cx={e.x + dx - r * 0.3} cy={e.y + dy - r * 0.35} r={r * 0.35} fill="#fff" opacity=".8" />
+              </g>
+            );
           })}
-          <circle cx={e.x} cy={e.y} r={6 + f * 22} fill="none" stroke="#ffffff" strokeWidth={3 * (1 - f)} opacity={1 - f} />
+          <circle cx={e.x} cy={e.y} r={6 + easeOut(f) * 26} fill="none" stroke="#ffffff" strokeWidth={2.6 * (1 - f)} opacity={1 - f} />
         </g>
       );
     }
-    case 'float':
-      return <text x={e.x} y={e.y - f * 34} textAnchor="middle" fontSize="20" fontWeight="900" fill="#ffd23f" stroke="#b5651d" strokeWidth="1.2" opacity={1 - f * f}>{e.text}</text>;
+    case 'float': {
+      const pop = f < 0.15 ? 0.6 + (f / 0.15) * 0.6 : f < 0.3 ? 1.2 - ((f - 0.15) / 0.15) * 0.2 : 1;
+      return (
+        <g transform={`translate(${e.x} ${e.y - easeOut(f) * 30}) scale(${pop})`} opacity={f > 0.7 ? (1 - f) / 0.3 : 1}>
+          <text textAnchor="middle" fontSize="19" fontWeight="900" fill="#ffd23f" stroke="#a0561a" strokeWidth="3" paintOrder="stroke" strokeLinejoin="round">{e.text}</text>
+        </g>
+      );
+    }
     case 'ring':
-      return <circle cx={e.x} cy={e.y} r={10 + f * 46} fill="none" stroke={e.color} strokeWidth={6 * (1 - f)} opacity={1 - f} />;
+      return (
+        <g>
+          <circle cx={e.x} cy={e.y} r={10 + easeOut(f) * 46} fill="none" stroke={e.color} strokeWidth={5 * (1 - f)} opacity={1 - f} />
+          <circle cx={e.x} cy={e.y} r={6 + easeOut(f) * 30} fill="none" stroke="#ffffff" strokeWidth={2.5 * (1 - f)} opacity={1 - f} />
+        </g>
+      );
     case 'sparkle':
       return (
         <g>
-          {[[-16, -10], [14, -14], [8, 12], [-10, 14]].map(([dx, dy], i) => {
-            const s = Math.sin(Math.min(1, f * 1.3) * Math.PI) * 1.1;
-            return <path key={i} transform={`translate(${e.x + dx * (1 + f)} ${e.y + dy * (1 + f)}) scale(${s})`} d="M0,-8 L2,-2 L8,0 L2,2 L0,8 L-2,2 L-8,0 L-2,-2Z" fill={e.color ?? '#fff'} stroke="#ffffff" strokeWidth=".8" />;
+          {[[-16, -10, 1], [15, -14, 0.8], [9, 13, 0.9], [-11, 14, 0.7]].map(([dx, dy, k], i) => {
+            const g = Math.sin(Math.min(1, f * 1.15) * Math.PI) * 1.15 * k;
+            return <path key={i} transform={`translate(${e.x + dx * (1 + f * 0.6)} ${e.y + dy * (1 + f * 0.6)}) rotate(${f * 90}) scale(${g})`} d="M0,-8 Q1,-1 8,0 Q1,1 0,8 Q-1,1 -8,0 Q-1,-1 0,-8Z" fill={i % 2 ? '#ffffff' : e.color ?? '#fff'} stroke="#ffffff" strokeWidth=".6" />;
           })}
         </g>
       );
     case 'bubbles':
-      return <g>{[0, 1, 2].map((i) => <circle key={i} cx={e.x + (i - 1) * 9} cy={e.y - f * (16 + i * 6)} r={3 + i} fill="#ffffff" stroke="#bfe3ff" opacity={1 - f} />)}</g>;
+      return (
+        <g opacity={1 - f}>
+          {[0, 1, 2, 3].map((i) => (
+            <circle key={i} cx={e.x + (i - 1.5) * 8 + Math.sin(f * 6 + i) * 3} cy={e.y - easeOut(f) * (12 + i * 7)} r={2.5 + (i % 3) * 1.3} fill="#ffffff" fillOpacity=".5" stroke="#cfeaff" strokeWidth=".8" />
+          ))}
+        </g>
+      );
     case 'puff':
-      return <circle cx={e.x} cy={e.y} r={6 + f * 16} fill="#ffffff" opacity={0.6 * (1 - f)} />;
+      return <circle cx={e.x} cy={e.y} r={6 + easeOut(f) * 16} fill="url(#g-soft-white)" opacity={0.8 * (1 - f)} />;
   }
 }

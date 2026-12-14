@@ -48,6 +48,7 @@ export const he = {
   'hud.progress': 'התקדמות הטיפול',
   'hud.creams': 'משחות',
   'hud.tools': 'כלים',
+  'hud.zoomOut': 'כל הפנים',
   'hud.step1': 'מריחת משחה',
   'hud.step2': 'המתנה',
   'hud.step3': 'טיפול',

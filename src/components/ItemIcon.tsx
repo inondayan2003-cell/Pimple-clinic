@@ -26,30 +26,57 @@ export function GlobalDefs() {
           <stop offset="0.6" stopColor="#ffc93c" />
           <stop offset="1" stopColor="#e09a12" />
         </radialGradient>
-        <radialGradient id="g-red" cx="35%" cy="30%" r="70%">
-          <stop offset="0" stopColor="#ffb0a8" />
-          <stop offset="0.5" stopColor="#ff5e57" />
-          <stop offset="1" stopColor="#d6303a" />
+        <radialGradient id="g-red" cx="36%" cy="30%" r="75%">
+          <stop offset="0" stopColor="#ffc7b8" />
+          <stop offset="0.35" stopColor="#f77a6c" />
+          <stop offset="0.78" stopColor="#d9444a" />
+          <stop offset="1" stopColor="#b8323c" />
         </radialGradient>
-        <radialGradient id="g-white-head" cx="35%" cy="30%" r="70%">
+        <radialGradient id="g-pus" cx="40%" cy="35%" r="65%">
+          <stop offset="0" stopColor="#fffbe8" />
+          <stop offset="0.6" stopColor="#fbe7a6" />
+          <stop offset="1" stopColor="#f0c86f" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id="g-white-head" cx="36%" cy="30%" r="72%">
           <stop offset="0" stopColor="#ffffff" />
-          <stop offset="0.6" stopColor="#fff4cf" />
-          <stop offset="1" stopColor="#efd38a" />
+          <stop offset="0.45" stopColor="#fff6dc" />
+          <stop offset="0.85" stopColor="#f4d9a0" />
+          <stop offset="1" stopColor="#e2b48a" />
         </radialGradient>
         <radialGradient id="g-red-halo">
-          <stop offset="0" stopColor="#ff6b6b" stopOpacity="0.55" />
-          <stop offset="1" stopColor="#ff6b6b" stopOpacity="0" />
+          <stop offset="0" stopColor="#e5584f" stopOpacity="0.55" />
+          <stop offset="0.55" stopColor="#ec6c60" stopOpacity="0.28" />
+          <stop offset="1" stopColor="#f08070" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id="g-black">
+          <stop offset="0" stopColor="#1f1510" />
+          <stop offset="0.55" stopColor="#3b2a20" />
+          <stop offset="0.8" stopColor="#6a4a38" stopOpacity="0.6" />
+          <stop offset="1" stopColor="#8a5c45" stopOpacity="0" />
         </radialGradient>
         <radialGradient id="g-redness">
-          <stop offset="0" stopColor="#ff5a6e" stopOpacity="0.5" />
-          <stop offset="0.7" stopColor="#ff7a8a" stopOpacity="0.28" />
-          <stop offset="1" stopColor="#ff7a8a" stopOpacity="0" />
+          <stop offset="0" stopColor="#e9465a" stopOpacity="0.5" />
+          <stop offset="0.6" stopColor="#f0687a" stopOpacity="0.26" />
+          <stop offset="1" stopColor="#f0687a" stopOpacity="0" />
         </radialGradient>
-        <radialGradient id="g-oil" cx="40%" cy="35%" r="70%">
-          <stop offset="0" stopColor="#fffbe0" stopOpacity="0.95" />
-          <stop offset="0.5" stopColor="#ffeaa0" stopOpacity="0.55" />
-          <stop offset="1" stopColor="#ffd970" stopOpacity="0.05" />
+        <radialGradient id="g-oil" cx="42%" cy="38%" r="65%">
+          <stop offset="0" stopColor="#fffbe6" stopOpacity="0.85" />
+          <stop offset="0.45" stopColor="#fff1b8" stopOpacity="0.45" />
+          <stop offset="1" stopColor="#ffe28a" stopOpacity="0" />
         </radialGradient>
+        <radialGradient id="g-mark">
+          <stop offset="0" stopColor="#ee7d74" stopOpacity="0.5" />
+          <stop offset="1" stopColor="#ee7d74" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id="g-soft-white">
+          <stop offset="0" stopColor="#ffffff" stopOpacity="0.9" />
+          <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
+        </radialGradient>
+        <filter id="f-goo" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="5" result="b" />
+          <feColorMatrix in="b" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 16 -6" result="g" />
+          <feComposite in="SourceGraphic" in2="g" operator="atop" />
+        </filter>
       </defs>
     </svg>
   );

@@ -1,7 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { useGame } from '../context';
 import { Btn, ClinicBackground, CoinIcon, StarIcon } from '../components/common';
-import { Face } from '../characters/Face';
 import { PimpleView } from '../characters/PimpleView';
 import { PATIENTS } from '../data/patients';
 import { LEVELS } from '../data/levels';
@@ -43,11 +42,15 @@ export function Results({ result, unlocked }: { result: Result; unlocked: number
 
         <div className="ba">
           <div className="ba-frame">
-            <Face patient={patient} expression="worried" uid="ba-before" blink={false} viewBox="40 60 320 390" className="ba-img"
-              overlay={<g>{level.pimples.map((p, i) => <PimpleView key={i} spec={p} />)}</g>} />
+            <svg viewBox="30 40 340 420" className="ba-img" aria-hidden="true">
+              <image href={patient.face} width="400" height="520" />
+              {level.pimples.map((p, i) => <PimpleView key={i} spec={p} />)}
+            </svg>
             <div className="ba-after" style={{ clipPath: `inset(0 0 0 ${split}%)` }}>
-              <Face patient={patient} expression="happy" uid="ba-after" blink={false} viewBox="40 60 320 390" className="ba-img"
-                top={<g className="sparkles">{[[120, 160], [290, 140], [300, 330], [100, 340]].map(([x, y], i) => <path key={i} d={`M${x},${y - 10} l3,7 l7,3 l-7,3 l-3,7 l-3,-7 l-7,-3 l7,-3z`} fill="#fff" className="twinkle" style={{ animationDelay: `${i * 0.3}s` }} />)}</g>} />
+              <svg viewBox="30 40 340 420" className="ba-img" aria-hidden="true">
+                <image href={patient.face} width="400" height="520" />
+                <g className="sparkles">{[[120, 160], [290, 140], [300, 330], [100, 340]].map(([x, y], i) => <path key={i} d={`M${x},${y - 10} l3,7 l7,3 l-7,3 l-3,7 l-3,-7 l-7,-3 l7,-3z`} fill="#fff" className="twinkle" style={{ animationDelay: `${i * 0.3}s` }} />)}</g>
+              </svg>
             </div>
             <div className="ba-line" style={{ left: `${split}%` }}><span>⇆</span></div>
             <span className="ba-tag before" dir="auto">{t('results.before')}</span>

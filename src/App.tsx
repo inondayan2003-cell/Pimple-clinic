@@ -34,6 +34,45 @@ export function App() {
     return () => window.removeEventListener('pointerdown', h);
   }, []);
 
+  // iPhone Safari: stop the page itself from panning or bouncing. A drag is only allowed
+  // to scroll a real scroller (menus, level list, tray) that still has room to move.
+  useEffect(() => {
+    let startX = 0, startY = 0;
+    const onStart = (e: TouchEvent) => { startX = e.touches[0]?.clientX ?? 0; startY = e.touches[0]?.clientY ?? 0; };
+    const onMove = (e: TouchEvent) => {
+      if (e.touches.length > 1) { e.preventDefault(); return; }
+      const t = e.touches[0]; if (!t) return;
+      const dx = t.clientX - startX, dy = t.clientY - startY;
+      const vertical = Math.abs(dy) >= Math.abs(dx);
+      if (e.target instanceof HTMLInputElement) return; // native sliders keep working
+      let el = e.target as HTMLElement | null;
+      while (el && el !== document.body) {
+        if (el instanceof HTMLElement) {
+          const cs = getComputedStyle(el);
+          const oy = cs.overflowY === 'auto' || cs.overflowY === 'scroll';
+          const ox = cs.overflowX === 'auto' || cs.overflowX === 'scroll';
+          if (vertical && oy && el.scrollHeight > el.clientHeight + 1) {
+            const atTop = el.scrollTop <= 0, atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+            if ((dy > 0 && atTop) || (dy < 0 && atEnd)) break;
+            return;
+          }
+          if (!vertical && ox && el.scrollWidth > el.clientWidth + 1) return;
+        }
+        el = el.parentElement;
+      }
+      if (e.cancelable) e.preventDefault();
+    };
+    const noGesture = (e: Event) => e.preventDefault();
+    document.addEventListener('touchstart', onStart, { passive: true });
+    document.addEventListener('touchmove', onMove, { passive: false });
+    document.addEventListener('gesturestart', noGesture);
+    return () => {
+      document.removeEventListener('touchstart', onStart);
+      document.removeEventListener('touchmove', onMove);
+      document.removeEventListener('gesturestart', noGesture);
+    };
+  }, []);
+
   const ctx = useMemo(() => ({
     save,
     update,
